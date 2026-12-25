@@ -1,0 +1,15 @@
+# secrets
+.env
+.env.*
+!.env.example
+**/appsettings.*.local.json
+# build output
+**/bin/
+**/obj/
+efbundle
+TestResults/
+# data protection keys (dev)
+src/Store.Api/keys/
+# misc
+.DS_Store
+*.log

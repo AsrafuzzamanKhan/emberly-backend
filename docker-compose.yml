@@ -1,0 +1,52 @@
+# Backend for local development: PostgreSQL + API.
+#   cp .env.example .env   (fill in what you have; blanks are fine for a first run)
+#   docker compose up --build
+# API: http://localhost:8080/healthz   (run the frontend separately: cd ../frontend && npm run dev)
+name: clothing-store   # keeps the existing local volumes (clothing-store_pgdata, clothing-store_dpkeys)
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: store
+      POSTGRES_USER: store
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only-password}
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U store -d store"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Store: Host=db;Port=5432;Database=store;Username=store;Password=${POSTGRES_PASSWORD:-local-dev-only-password}
+      Store__SiteUrl: http://localhost:3000
+      Store__AllowedOrigins__0: http://localhost:3000
+      Seed__Catalogue: "true"
+      Seed__AdminEmail: ${SEED_ADMIN_EMAIL:-}
+      Seed__AdminPassword: ${SEED_ADMIN_PASSWORD:-}
+      Stripe__SecretKey: ${STRIPE_SECRET_KEY:-}
+      Stripe__PublishableKey: ${STRIPE_PUBLISHABLE_KEY:-}
+      Stripe__WebhookSecret: ${STRIPE_WEBHOOK_SECRET:-}
+      Shipping__AusPostApiKey: ${AUSPOST_API_KEY:-}
+      Shipping__FromPostcode: ${SHIP_FROM_POSTCODE:-5000}
+      Email__ResendApiKey: ${RESEND_API_KEY:-}
+      Email__From: ${EMAIL_FROM:-Store <orders@example.com>}
+      Email__OwnerEmail: ${OWNER_EMAIL:-}
+      Cloudinary__CloudName: ${CLOUDINARY_CLOUD_NAME:-}
+      Cloudinary__ApiKey: ${CLOUDINARY_API_KEY:-}
+      Cloudinary__ApiSecret: ${CLOUDINARY_API_SECRET:-}
+      Authentication__Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Authentication__Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      Dropshipzone__Email: ${DROPSHIPZONE_EMAIL:-}
+      Dropshipzone__Password: ${DROPSHIPZONE_PASSWORD:-}
+    ports: ["8080:8080"]
+    volumes: [dpkeys:/home/app/keys]
+
+volumes:
+  pgdata:
+  dpkeys:
