@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Azure.Identity;
@@ -32,6 +33,15 @@ if (!string.IsNullOrEmpty(cfg["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
 var dp = builder.Services.AddDataProtection().SetApplicationName("store");
 if (cfg["DataProtection:BlobUri"] is { Length: > 0 } blob && cfg["DataProtection:KeyVaultKeyId"] is { Length: > 0 } kvKey)
     dp.PersistKeysToAzureBlobStorage(new Uri(blob), new DefaultAzureCredential()).ProtectKeysWithAzureKeyVault(new Uri(kvKey), new DefaultAzureCredential());
+else if (cfg.GetValue("DataProtection:UseDatabase", false))
+{
+    // Hosts without a persistent disk: keys live in PostgreSQL, encrypted with a certificate that is kept outside the database.
+    var pfx = cfg["DataProtection:CertificateBase64"];
+    if (string.IsNullOrWhiteSpace(pfx))
+        throw new InvalidOperationException("DataProtection:UseDatabase needs DataProtection:CertificateBase64 (a base64 PFX), otherwise the keys would sit unencrypted beside the data they protect.");
+    dp.PersistKeysToDbContext<StoreDbContext>()
+      .ProtectKeysWithCertificate(X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(pfx), cfg["DataProtection:CertificatePassword"]));
+}
 else
     dp.PersistKeysToFileSystem(new DirectoryInfo(cfg["DataProtection:KeysPath"] is { Length: > 0 } keysPath ? keysPath : Path.Combine(builder.Environment.ContentRootPath, "keys")));
 

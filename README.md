@@ -62,12 +62,44 @@ node seed/generate-seed.mjs            # regenerate src/Store.Api/Data/Seed/seed
 | `Email__From`, `Email__OwnerEmail` | Yes | Sender; where low-stock alerts go | – |
 | `Cloudinary__CloudName` / `ApiKey` / `ApiSecret` | For photo upload | Signed uploads from admin | cloudinary.com |
 | `Dropshipzone__Email` / `Password` | Optional | Supplier API | Dropshipzone account manager |
+| `DataProtection__UseDatabase` + `DataProtection__CertificateBase64` / `DataProtection__CertificatePassword` | Hosts without a disk | Keeps encryption keys in PostgreSQL, encrypted with your certificate | See "Deploying for free" |
 | `KeyVault__Uri` | Azure | Loads all secrets from Key Vault via managed identity | Azure Key Vault |
 | `DataProtection__BlobUri` + `DataProtection__KeyVaultKeyId` | Azure | Where encryption keys live | Blob container + Key Vault key |
 | `APPLICATIONINSIGHTS_CONNECTION_STRING` | Azure | Errors and slow-request monitoring | Application Insights |
 | `Seed__AdminEmail` / `Seed__AdminPassword` | First run | Creates the owner account once | You choose |
 | `Seed__Catalogue` | Dev only | Loads the starter catalogue into an empty database | Keep `false` in production |
 | `Database__MigrateOnStartup` | – | `true` locally; `false` in production (run migrations with an EF bundle when deploying) | – |
+
+## Deploying for free (Render + Supabase)
+
+For demos and testing. The API sleeps after 15 idle minutes and takes about a minute to wake.
+
+1. **Key certificate:** run this outside the project folder and choose an export password when asked:
+   ```bash
+   openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=store-keys" -keyout key.pem -out cert.pem
+   openssl pkcs12 -export -inkey key.pem -in cert.pem -out store-keys.pfx -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256
+   base64 < store-keys.pfx | tr -d '\n' | pbcopy   # now on your clipboard
+   ```
+   Keep `store-keys.pfx` and its password safe. **If they are lost, encrypted phone numbers and addresses can't be read again.**
+2. **Database:** on supabase.com create one project in Singapore and save the database password.
+   - In the project's API settings, **turn off the Data API**. This app doesn't use it, and it could expose customer and order tables to anyone with the project's public key.
+   - Click Connect, choose **Session pooler** (port 5432, not the transaction pooler on 6543) and rewrite the details as one line:
+     `Host=<pooler host>;Port=5432;Database=postgres;Username=postgres.<project-ref>;Password=<password>;SSL Mode=Require`
+3. **GitHub:** commit and push this `backend` repository (`render.yaml` must be in it).
+4. **API:** on render.com choose New > Blueprint, pick the repository and fill in the values it asks for:
+
+   | Value | What to enter |
+   |---|---|
+   | `ConnectionStrings__Store` | The line from step 2 |
+   | `DataProtection__CertificateBase64` / `CertificatePassword` | From step 1 |
+   | `Store__SiteUrl` and `Store__AllowedOrigins__0` | The frontend's address, no trailing slash (`http://localhost:3000` until it is online) |
+   | `Seed__AdminEmail` / `Seed__AdminPassword` | Your admin login, 15+ character password |
+
+   Add Stripe, Resend and other settings from the table above under Environment. `render.yaml` loads the sample products into an empty database; set `Seed__Catalogue` to `false` before launch.
+5. **Check:** `https://<service>.onrender.com/healthz` answers `Healthy`.
+6. **Frontend:** set `API_URL` to the Render address and rebuild.
+
+Supabase pauses a free project after about a week of low activity. Your data is kept; resume it from the Supabase dashboard.
 
 ## Deploying (Azure Container App `store-api`)
 
