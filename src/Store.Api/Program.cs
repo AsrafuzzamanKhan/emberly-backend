@@ -94,7 +94,7 @@ if (cfg["Authentication:Google:ClientId"] is { Length: > 0 } googleId)
         o.CallbackPath = "/api/auth/signin-google"; // reaches the API through the website's /api proxy
         o.SignInScheme = IdentityConstants.ExternalScheme;
     });
-builder.Services.AddAuthorization(Policies.Add);
+builder.Services.AddAuthorization(o => Policies.Add(o, Policies.StaffMfaRequired(cfg)));
 
 // ---------- rate limiting (plan 8.1) ----------
 builder.Services.AddRateLimiter(o =>

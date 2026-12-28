@@ -123,6 +123,58 @@ public class ApiTests(ApiFixture fx) : IClassFixture<ApiFixture>
         Assert.Equal(JsonValueKind.Null, me.GetProperty("user").ValueKind); // no session left behind
     }
 
+    private const string AdminEmail = "owner@example.com";
+    private const string AdminPassword = "a long test password for the owner";
+
+    private static async Task<(HttpClient Client, JsonElement Login)> AdminSignInAsync(WebApplicationFactory<Program> factory)
+    {
+        using (var scope = factory.Services.CreateScope())
+        {
+            var um = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            if (await um.FindByEmailAsync(AdminEmail) is null)
+            {
+                var u = new AppUser { UserName = AdminEmail, Email = AdminEmail, EmailConfirmed = true, FirstName = "Test", LastName = "Owner" };
+                await um.CreateAsync(u);
+                u.PasswordHash = um.PasswordHasher.HashPassword(u, AdminPassword);
+                await um.UpdateAsync(u);
+                await um.AddToRoleAsync(u, Roles.SuperAdmin);
+            }
+        }
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var res = await client.PostAsJsonAsync("/api/auth/login", new { email = AdminEmail, password = AdminPassword, portal = "admin" });
+        res.EnsureSuccessStatusCode();
+        return (client, await res.Content.ReadFromJsonAsync<JsonElement>());
+    }
+
+    [Fact]
+    public async Task Admin_needs_an_authenticator_app_by_default()
+    {
+        var (client, login) = await AdminSignInAsync(fx.Factory);
+        Assert.True(login.GetProperty("requiresTwoFactorSetup").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/admin/orders")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_can_sign_in_with_a_password_when_staff_mfa_is_switched_off()
+    {
+        await using var factory = fx.Factory.WithWebHostBuilder(b => b.UseSetting("Auth:RequireStaffMfa", "false"));
+        var (client, login) = await AdminSignInAsync(factory);
+        Assert.False(login.TryGetProperty("requiresTwoFactorSetup", out _));
+        var me = await client.GetFromJsonAsync<JsonElement>("/api/auth/me");
+        Assert.Equal(AdminEmail, me.GetProperty("user").GetProperty("email").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/admin/orders")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Customers_stay_out_of_the_admin_when_staff_mfa_is_switched_off()
+    {
+        await fx.CustomerClientAsync(); // makes sure the account exists
+        await using var factory = fx.Factory.WithWebHostBuilder(b => b.UseSetting("Auth:RequireStaffMfa", "false"));
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        (await client.PostAsJsonAsync("/api/auth/login", new { email = ApiFixture.CustomerEmail, password = ApiFixture.CustomerPassword })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/admin/orders")).StatusCode);
+    }
+
     [Fact]
     public async Task Customers_cannot_see_other_peoples_order_results()
     {

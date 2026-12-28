@@ -32,10 +32,17 @@ public static class Policies
     public const string MfaClaim = "amr";
     public const string MfaValue = "mfa";
 
-    public static void Add(AuthorizationOptions o)
+    /// <summary>Auth:RequireStaffMfa: staff need an authenticator app unless this is set to false (demo only).</summary>
+    public static bool StaffMfaRequired(IConfiguration cfg) => cfg.GetValue("Auth:RequireStaffMfa", true);
+
+    public static void Add(AuthorizationOptions o, bool requireStaffMfa)
     {
         void Staff(string name, params string[] roles) =>
-            o.AddPolicy(name, p => p.RequireAuthenticatedUser().RequireRole(roles).RequireClaim(MfaClaim, MfaValue));
+            o.AddPolicy(name, p =>
+            {
+                p.RequireAuthenticatedUser().RequireRole(roles);
+                if (requireStaffMfa) p.RequireClaim(MfaClaim, MfaValue);
+            });
 
         Staff(CanViewOrders, Roles.Staff, Roles.SuperAdmin);
         Staff(CanManageOrders, Roles.Staff, Roles.SuperAdmin);
@@ -80,7 +87,7 @@ public static partial class AuthEndpoints
         var g = app.MapGroup("/api/auth").WithTags("Auth").AllowAnonymous();
         var site = (IConfiguration cfg, HttpRequest r) => cfg["Store:SiteUrl"]?.TrimEnd('/') ?? $"{r.Scheme}://{r.Host}";
 
-        g.MapPost("/login", async (LoginRequest req, HttpContext http, SignInManager<AppUser> sm, UserManager<AppUser> um) =>
+        g.MapPost("/login", async (LoginRequest req, HttpContext http, SignInManager<AppUser> sm, UserManager<AppUser> um, IConfiguration cfg) =>
         {
             var user = await um.FindByEmailAsync(req.Email?.Trim() ?? "");
             if (user is null || user.IsDeleted) return Problems.Bad("Email or password is incorrect.", 401);
@@ -99,7 +106,7 @@ public static partial class AuthEndpoints
             }
             if (res.RequiresTwoFactor) return Results.Ok(new { requiresTwoFactor = true, user = (object?)null });
 
-            if (IsStaff(roles) && !user.TwoFactorEnabled)
+            if (IsStaff(roles) && !user.TwoFactorEnabled && Policies.StaffMfaRequired(cfg))
             {
                 // staff must enrol an authenticator app before they can use the admin
                 var key = await um.GetAuthenticatorKeyAsync(user);
@@ -209,14 +216,14 @@ public static partial class AuthEndpoints
             return Results.Ok(new { ok = true });
         });
 
-        g.MapGet("/me", async (HttpContext http, UserManager<AppUser> um) =>
+        g.MapGet("/me", async (HttpContext http, UserManager<AppUser> um, IConfiguration cfg) =>
         {
             if (http.User.Identity?.IsAuthenticated != true) return Results.Ok(new { user = (object?)null });
             var user = await um.GetUserAsync(http.User);
             if (user is null || user.IsDeleted) return Results.Ok(new { user = (object?)null });
             var dto = await Dto(um, user);
             // staff without a 2FA session are treated as signed out on the storefront admin
-            if (IsStaff(dto.Roles) && !http.User.HasClaim(Policies.MfaClaim, Policies.MfaValue))
+            if (IsStaff(dto.Roles) && Policies.StaffMfaRequired(cfg) && !http.User.HasClaim(Policies.MfaClaim, Policies.MfaValue))
                 return Results.Ok(new { user = (object?)null, requiresTwoFactor = true });
             return Results.Ok(new { user = dto });
         });

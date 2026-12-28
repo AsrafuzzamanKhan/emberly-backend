@@ -58,6 +58,7 @@ node seed/generate-seed.mjs            # regenerate src/Store.Api/Data/Seed/seed
 | `Shipping__FromPostcode` | Yes | Where you ship from | e.g. 5000 |
 | `Shipping__FreeShippingThresholdCents` | Yes | Free Parcel Post threshold | 9900 = $99 |
 | `Authentication__Google__ClientId` / `ClientSecret` | Optional | Google sign-in | Google Cloud Console → OAuth client (Web). Redirect URI `https://YOUR_DOMAIN/api/auth/signin-google` |
+| `Auth__RequireStaffMfa` | – | Staff need an authenticator app to sign in. `false` allows password-only admin sign-in: demos only, set back to `true` before launch | – |
 | `Email__ResendApiKey` | For emails | Order, shipping, refund, password emails (blank = logged only) | resend.com, verify your domain |
 | `Email__From`, `Email__OwnerEmail` | Yes | Sender; where low-stock alerts go | – |
 | `Cloudinary__CloudName` / `ApiKey` / `ApiSecret` | For photo upload | Signed uploads from admin | cloudinary.com |
